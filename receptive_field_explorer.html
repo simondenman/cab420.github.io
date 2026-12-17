@@ -1,0 +1,571 @@
+<title>Receptive Field Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: same lab bench as the Conv2D Kernel Explorer. Network editor on the left, the stack of feature maps on the right, numbers underneath. */
+:root {
+  --bg: #f3f6f9;
+  --surface: #ffffff;
+  --fg: #14202b;
+  --muted: #586878;
+  --line: #d3dce5;
+  --pad: #e6ecf2;
+  --accent: #7c3aed;      /* receptive field of the selected pixel */
+  --accent-soft: rgba(124, 58, 237, .16);
+  --probe: #0e8a8c;       /* pixels the selection influences downstream */
+  --warn: #c2410c;
+  --on-strong: #ffffff;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1318; --surface: #151c23; --fg: #e3e9ef; --muted: #93a2b1; --line: #2a3541; --pad: #1b242d;
+    --accent: #b48cff; --accent-soft: rgba(180, 140, 255, .2); --probe: #3cc6c8; --warn: #ff9b4f;
+    --on-strong: #0e1318; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1318; --surface: #151c23; --fg: #e3e9ef; --muted: #93a2b1; --line: #2a3541; --pad: #1b242d;
+  --accent: #b48cff; --accent-soft: rgba(180, 140, 255, .2); --probe: #3cc6c8; --warn: #ff9b4f;
+  --on-strong: #0e1318; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 14px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { font: 700 clamp(24px, 3.2vw, 34px)/1.1 var(--font-display); margin: 0 0 6px; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 74ch; }
+.mono { font-family: var(--font-mono); }
+.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.eyebrow { font: 600 11px/1 var(--font-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+h2 { font: 600 16px/1.25 var(--font-display); margin: 0 0 8px; text-wrap: balance; }
+.muted { color: var(--muted); }
+.cap { font-size: 12.5px; color: var(--muted); margin: 0; max-width: 80ch; }
+main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* Editor */
+aside.card { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 960px) { aside.card { position: static; max-height: none; } }
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; }
+.ctl label { font-weight: 600; }
+.ctl output { font: 600 15px var(--font-mono); }
+.ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.presets { display: flex; flex-direction: column; gap: 6px; }
+.preset { display: grid; grid-template-columns: 22px 1fr; gap: 8px; text-align: left; border-radius: 8px; padding: 7px 10px; align-items: baseline; }
+.preset .n { font: 600 12px var(--font-mono); color: var(--muted); }
+.preset .d { display: block; font: 11.5px var(--font-mono); color: var(--muted); margin-top: 1px; }
+.preset[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+.preset[aria-pressed="true"] .n { color: var(--accent); }
+button { font: 500 13px var(--font-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+.layers { display: flex; flex-direction: column; gap: 8px; }
+.layer { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.layer.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.layer.bad { border-color: var(--warn); }
+.layer.off { opacity: .5; }
+.lhead { display: flex; gap: 6px; align-items: center; }
+.lname { font: 600 13px var(--font-mono); min-width: 76px; }
+.lhead select { font: inherit; font-size: 12.5px; padding: 3px 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.lbtns { margin-left: auto; display: flex; gap: 2px; }
+.lbtns button { padding: 2px 7px; font-size: 12px; border-radius: 6px; }
+.lparams { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lparams label { display: flex; flex-direction: column; font: 11px var(--font-mono); color: var(--muted); gap: 2px; }
+.lparams input { width: 100%; font: 13px var(--font-mono); padding: 3px 4px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.lparams input:disabled { opacity: .45; }
+.lout { font: 12px var(--font-mono); color: var(--muted); }
+.lout b { color: var(--fg); font-weight: 600; }
+.lerr { font-size: 12px; color: var(--warn); }
+.addrow { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Summary */
+.summary { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .summary { grid-template-columns: minmax(0, 1fr); } }
+.lead { font-size: 15px; margin: 0; max-width: 70ch; }
+.lead b { font-family: var(--font-mono); font-weight: 600; }
+.lead .acc { color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font: 600 17px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* SVG views */
+.scroll { overflow-x: auto; }
+.cone svg { display: block; width: 100%; min-width: 620px; height: auto; user-select: none; -webkit-user-select: none; }
+.cc { fill: var(--surface); stroke: var(--line); stroke-width: 1; cursor: pointer; }
+.cc-pad { fill: var(--pad); stroke: var(--line); stroke-width: 1; }
+.hatch-line { stroke: var(--line); stroke-width: 1.2; }
+.cc-sel { stroke: var(--fg); stroke-width: 2.5; }
+.cc-fwd { fill: color-mix(in oklab, var(--probe) 30%, var(--surface)); stroke: var(--probe); stroke-width: 1.5; }
+.cone-line { stroke: var(--accent); stroke-width: 1; opacity: .35; }
+.row-name { fill: var(--fg); font: 600 12.5px var(--font-mono); }
+.row-name.sel { fill: var(--accent); }
+.row-meta { fill: var(--muted); font: 11px var(--font-mono); }
+.cnt { fill: var(--fg); font: 10px var(--font-mono); }
+.cnt.strong { fill: var(--on-strong); font-weight: 600; }
+.dim { stroke: var(--accent); fill: none; stroke-width: 1.4; }
+.dim-lbl { fill: var(--accent); font: 600 12px var(--font-mono); }
+.edge-line { stroke: var(--muted); stroke-dasharray: 3 4; stroke-width: 1; }
+svg text { pointer-events: none; }
+.no-pe { pointer-events: none; }
+
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; }
+@media (max-width: 1100px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.inview svg { display: block; width: 100%; max-width: 520px; height: auto; }
+.img-bg { fill: var(--surface); }
+.img-grid { stroke: var(--line); stroke-width: .6; fill: none; }
+.img-border { fill: none; stroke: var(--fg); stroke-width: 2; }
+.rf-box { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 8 5; }
+.ctr { fill: var(--fg); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 5px; }
+.lg-heat { background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 22%, var(--surface)), var(--accent)); }
+.lg-box { border: 2px dashed var(--accent); }
+.lg-pad { background: repeating-linear-gradient(45deg, var(--pad), var(--pad) 3px, var(--line) 3px, var(--line) 4px); border: 1px solid var(--line); }
+.lg-fwd { background: color-mix(in oklab, var(--probe) 30%, var(--surface)); border: 1.5px solid var(--probe); }
+.lg-sel { background: var(--accent); border: 2px solid var(--fg); }
+
+.maps { display: flex; flex-wrap: wrap; gap: 14px; }
+.map { display: flex; flex-direction: column; gap: 4px; width: 132px; }
+.map svg { width: 132px; height: 132px; display: block; cursor: crosshair; border-radius: 3px; }
+.map .t { font: 600 12px var(--font-mono); }
+.map .t.sel { color: var(--accent); }
+.map .s { font: 11px var(--font-mono); color: var(--muted); }
+
+table { border-collapse: collapse; width: 100%; font: 13px var(--font-mono); font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+tr.sel td { background: var(--accent-soft); }
+td.rf { font-weight: 600; color: var(--accent); }
+.formulas { font: 13px/1.9 var(--font-mono); margin-top: 12px; overflow-x: auto; white-space: nowrap; }
+pre.code { font: 12.5px/1.55 var(--font-mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; margin: 10px 0 0; color: var(--fg); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Receptive Field Explorer</h1>
+    <p>Stack convolution and pooling layers and pick any pixel in any layer. The page traces that pixel back through every layer to the region of the input it can see, and counts how many paths connect it to each input pixel.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="card" aria-label="Network">
+      <div>
+        <p class="eyebrow">Examples</p>
+        <div class="presets" id="presets"></div>
+      </div>
+      <hr>
+      <div class="ctl">
+        <label for="N">Input size</label><output id="Nv"></output>
+        <input type="range" id="N" min="8" max="64" step="1" value="32">
+      </div>
+      <div>
+        <p class="eyebrow">Layers, input to output</p>
+        <div class="layers" id="layers"></div>
+      </div>
+      <div class="addrow">
+        <button type="button" id="addConv">+ Conv</button>
+        <button type="button" id="addMax">+ Max pool</button>
+        <button type="button" id="addAvg">+ Avg pool</button>
+      </div>
+      <p class="cap">K kernel size, S stride, P padding, D dilation.</p>
+    </aside>
+
+    <main>
+      <section class="card summary" aria-label="Selected pixel">
+        <div style="min-width:0">
+          <p class="eyebrow">Selected pixel</p>
+          <p class="lead" id="lead"></p>
+        </div>
+        <div class="stats" id="stats"></div>
+      </section>
+
+      <section class="card" aria-label="Receptive field cone">
+        <p class="eyebrow">Receptive field cone, one row through the network</p>
+        <h2>Each layer reads a window of the layer below</h2>
+        <p class="cap">Layers are stacked with the output at the top and the input at the bottom. Each pixel is drawn as wide as the stretch of input its grid step covers, so pixels line up with the input positions they sit over. Lines show which pixels feed the selected one. Numbers count the paths from each pixel up to the selection. Click any pixel to select it. With the cone focused, the arrow keys move the selection.</p>
+        <div class="scroll cone" id="cone" tabindex="0" aria-label="Receptive field cone. Left and right arrows move along the row. Up and down arrows change layer." style="margin-top:12px"></div>
+        <div class="legend">
+          <span><i class="lg-sel"></i>selected pixel</span>
+          <span><i class="lg-heat"></i>in the receptive field (darker = more paths)</span>
+          <span><i class="lg-fwd"></i>later pixels the selection feeds</span>
+          <span><i class="lg-pad"></i>zero padding</span>
+        </div>
+      </section>
+
+      <div class="pair">
+        <section class="card inview" aria-label="Receptive field on the input">
+          <p class="eyebrow">On the input image</p>
+          <h2 id="inTitle"></h2>
+          <div id="inSvg"></div>
+          <div class="legend">
+            <span><i class="lg-heat"></i>path count</span>
+            <span><i class="lg-box"></i>theoretical receptive field</span>
+            <span><i class="lg-pad"></i>outside the image (padding)</span>
+          </div>
+          <p class="cap" id="inNote" style="margin-top:8px"></p>
+        </section>
+        <section class="card" aria-label="Feature maps">
+          <p class="eyebrow">Feature maps</p>
+          <h2>Click a pixel in any layer</h2>
+          <div class="maps" id="maps"></div>
+          <p class="cap" style="margin-top:10px">Purple marks the selection's receptive field in earlier layers. Teal marks the pixels it feeds in later layers.</p>
+        </section>
+      </div>
+
+      <section class="card" aria-label="Layer arithmetic">
+        <p class="eyebrow">Layer by layer</p>
+        <h2>How the receptive field grows</h2>
+        <div class="scroll"><table id="table"></table></div>
+        <div class="formulas">
+          <div>Jₗ = Jₗ₋₁ · Sₗ <span class="muted">  jump: input pixels between neighbouring pixels of layer l</span></div>
+          <div>RFₗ = RFₗ₋₁ + Dₗ·(Kₗ − 1) · Jₗ₋₁ <span class="muted">  each extra tap adds one step of the layer below</span></div>
+          <div>Oₗ = ⌊(Oₗ₋₁ + 2Pₗ − Dₗ·(Kₗ−1) − 1) / Sₗ⌋ + 1</div>
+        </div>
+        <p class="cap" style="margin-top:8px">Pooling layers have the same geometry as a convolution without weights, so they grow the receptive field the same way. In a forward pass, max pooling passes on only the largest value in each window, so for a given image only one pixel per window actually reaches the output.</p>
+        <pre class="code" id="code"></pre>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const conv = (K = 3, S = 1, P = 1, D = 1) => ({ type: 'conv', K, S, P, D });
+  const maxp = (K = 2, S = 2, P = 0, D = 1) => ({ type: 'max', K, S, P, D });
+  const LIMITS = { K: [1, 11], S: [1, 4], P: [0, 5], D: [1, 6] };
+
+  const PRESETS = [
+    { name: 'Single convolution', layers: () => [conv()] },
+    { name: 'Two stacked convolutions', layers: () => [conv(), conv()] },
+    { name: 'Convolution, then max pool', layers: () => [conv(), maxp()] },
+    { name: 'Two convolutions, then max pool', layers: () => [conv(), conv(), maxp()] },
+    { name: 'Two VGG-style blocks', layers: () => [conv(), conv(), maxp(), conv(), conv(), maxp()] },
+    { name: 'Dilated stack (D = 1, 2, 4)', layers: () => [conv(3, 1, 1, 1), conv(3, 1, 2, 2), conv(3, 1, 4, 4)] },
+    { name: 'ResNet stem', layers: () => [conv(7, 2, 3, 1), maxp(3, 2, 1, 1)] },
+  ];
+  const describe = ls => ls.map(L => (L.type === 'conv' ? 'conv' : L.type === 'max' ? 'max' : 'avg') + L.K + (L.S > 1 ? '/s' + L.S : '') + (L.D > 1 ? '/d' + L.D : '')).join(' → ');
+
+  const st = { N: 32, layers: PRESETS[3].layers(), preset: 3, sel: { l: 3, i: 0, j: 0 } };
+
+  /* ---------- Geometry ---------- */
+  function names() {
+    let c = 0, m = 0, a = 0;
+    return st.layers.map(L => L.type === 'conv' ? `conv${++c}` : L.type === 'max' ? `maxpool${++m}` : `avgpool${++a}`);
+  }
+  function geom() {
+    const nm = names();
+    const g = [{ name: 'input', O: st.N, J: 1, o: 0.5, RF: 1 }];
+    let bad = -1;
+    for (let l = 0; l < st.layers.length; l++) {
+      const L = st.layers[l], p = g[l], span = L.D * (L.K - 1) + 1, M = p.O + 2 * L.P;
+      if (M < span) { bad = l; break; }
+      g.push({ name: nm[l], L, span, O: Math.floor((M - span) / L.S) + 1, J: p.J * L.S, o: p.o + p.J * ((span - 1) / 2 - L.P), RF: p.RF + (span - 1) * p.J });
+    }
+    return { g, bad, nm };
+  }
+  const center = (gl, x) => gl.J * x + gl.o;
+
+  // Path counts from pixel x of layer Ls back to every earlier layer (one axis).
+  function back(g, Ls, x) {
+    const rows = [];
+    rows[Ls] = new Map([[x, 1]]);
+    for (let l = Ls; l >= 1; l--) {
+      const { K, S, P, D } = g[l].L, m = new Map();
+      for (const [y, n] of rows[l]) {
+        if (y < 0 || y >= g[l].O) continue; // padding: a constant, nothing behind it
+        for (let k = 0; k < K; k++) { const z = y * S - P + k * D; m.set(z, (m.get(z) || 0) + n); }
+      }
+      rows[l - 1] = m;
+    }
+    return rows;
+  }
+  // Pixels in later layers that read pixel x of layer Ls (one axis).
+  function fwd(g, Ls, x) {
+    const rows = [];
+    rows[Ls] = new Set([x]);
+    for (let l = Ls + 1; l < g.length; l++) {
+      const { K, S, P, D } = g[l].L, prev = rows[l - 1], s = new Set();
+      for (let y = 0; y < g[l].O; y++) for (let k = 0; k < K; k++) if (prev.has(y * S - P + k * D)) { s.add(y); break; }
+      rows[l] = s;
+    }
+    return rows;
+  }
+  const extent = m => { let lo = Infinity, hi = -Infinity, mx = 0, mn = Infinity; for (const [k, v] of m) { lo = Math.min(lo, k); hi = Math.max(hi, k); mx = Math.max(mx, v); mn = Math.min(mn, v); } return { lo, hi, mx, mn }; };
+  const heat = (n, mx) => `fill:color-mix(in oklab, var(--accent) ${Math.round(22 + 78 * n / mx)}%, var(--surface))`;
+
+  /* ---------- Editor ---------- */
+  function renderPresets() {
+    $('presets').innerHTML = PRESETS.map((p, k) =>
+      `<button type="button" class="preset" data-k="${k}" aria-pressed="${st.preset === k}"><span class="n">${k + 1}</span><span>${p.name}<span class="d">${describe(p.layers())}</span></span></button>`).join('');
+  }
+  function renderEditor() {
+    const nm = names(), n = st.layers.length;
+    $('layers').innerHTML = st.layers.map((L, k) => `
+      <div class="layer" data-idx="${k}">
+        <div class="lhead">
+          <span class="lname">${nm[k]}</span>
+          <select data-f="type" id="type${k}" aria-label="Layer ${k + 1} type">
+            <option value="conv"${L.type === 'conv' ? ' selected' : ''}>Conv</option>
+            <option value="max"${L.type === 'max' ? ' selected' : ''}>Max pool</option>
+            <option value="avg"${L.type === 'avg' ? ' selected' : ''}>Avg pool</option>
+          </select>
+          <div class="lbtns">
+            <button type="button" data-act="up" aria-label="Move ${nm[k]} up"${k === 0 ? ' disabled' : ''}>↑</button>
+            <button type="button" data-act="down" aria-label="Move ${nm[k]} down"${k === n - 1 ? ' disabled' : ''}>↓</button>
+            <button type="button" data-act="del" aria-label="Remove ${nm[k]}">✕</button>
+          </div>
+        </div>
+        <div class="lparams">
+          ${['K', 'S', 'P', 'D'].map(f => `<label>${f}<input type="number" id="${f}${k}" data-f="${f}" min="${LIMITS[f][0]}" max="${LIMITS[f][1]}" value="${L[f]}"${f === 'D' && L.type === 'avg' ? ' disabled title="PyTorch average pooling has no dilation"' : ''}></label>`).join('')}
+        </div>
+        <div class="lout"></div>
+        <div class="lerr" hidden></div>
+      </div>`).join('') || `<p class="cap">No layers. Add one below or pick an example.</p>`;
+  }
+  function updateEditorStatus(G) {
+    document.querySelectorAll('.layer').forEach(el => {
+      const k = +el.dataset.idx, gl = G.g[k + 1], bad = G.bad === k, off = G.bad >= 0 && k > G.bad;
+      el.classList.toggle('bad', bad); el.classList.toggle('off', off); el.classList.toggle('sel', st.sel.l === k + 1);
+      el.querySelector('.lout').innerHTML = gl ? `→ <b>${gl.O}×${gl.O}</b> · jump ${gl.J} · RF <b>${gl.RF}</b>` : off ? 'not computed' : '';
+      const err = el.querySelector('.lerr');
+      err.hidden = !bad;
+      if (bad) { const p = G.g[k], L = st.layers[k]; err.textContent = `No output: the window spans ${L.D * (L.K - 1) + 1} pixels but the padded input is only ${p.O + 2 * L.P}. Add padding or shrink K or D.`; }
+    });
+  }
+
+  /* ---------- Views ---------- */
+  function renderCone(G, bj, fj) {
+    const g = G.g, n = g.length, s = st.sel;
+    const cells = [];
+    let minU = Infinity, maxU = -Infinity;
+    for (let l = 0; l < n; l++) {
+      const Pn = l + 1 < n ? g[l + 1].L.P : 0, row = [];
+      for (let x = -Pn; x < g[l].O + Pn; x++) {
+        const c = center(g[l], x);
+        row.push({ x, c, pad: x < 0 || x >= g[l].O });
+        minU = Math.min(minU, c - g[l].J / 2); maxU = Math.max(maxU, c + g[l].J / 2);
+      }
+      cells.push(row);
+    }
+    const LBL = 168, Wd = 940, sc = Wd / (maxU - minU), W = LBL + Wd + 8;
+    const rh = 24, gap = 46, top = 8, rowY = l => top + (n - 1 - l) * (rh + gap);
+    const H = rowY(0) + rh + 40, X = u => LBL + (u - minU) * sc;
+    let o = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receptive field cone across ${n} rows">`;
+    o += `<defs><pattern id="hC" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="hatch-line"/></pattern></defs>`;
+    // image edges
+    o += `<line class="edge-line" x1="${X(0)}" y1="0" x2="${X(0)}" y2="${H - 30}"/><line class="edge-line" x1="${X(st.N)}" y1="0" x2="${X(st.N)}" y2="${H - 30}"/>`;
+    // lines from each in-field pixel to its taps below
+    for (let l = s.l; l >= 1; l--) {
+      const { K, S, P, D } = g[l].L;
+      for (const [y] of bj[l]) {
+        if (y < 0 || y >= g[l].O) continue;
+        const x1 = X(center(g[l], y)), y1 = rowY(l) + rh;
+        for (let k = 0; k < K; k++) {
+          const z = y * S - P + k * D;
+          o += `<line class="cone-line" x1="${x1}" y1="${y1}" x2="${X(center(g[l - 1], z))}" y2="${rowY(l - 1)}"/>`;
+        }
+      }
+    }
+    for (let l = 0; l < n; l++) {
+      const y = rowY(l), w = g[l].J * sc, mx = l <= s.l ? extent(bj[l]).mx : 0;
+      o += `<text class="row-name${l === s.l ? ' sel' : ''}" x="0" y="${y + 11}">${g[l].name}</text>`;
+      o += `<text class="row-meta" x="0" y="${y + 25}">${g[l].O}×${g[l].O} · J ${g[l].J} · RF ${g[l].RF}</text>`;
+      for (const c of cells[l]) {
+        const x0 = X(c.c) - w / 2 + (w > 4 ? 1 : 0), ww = Math.max(1, w - (w > 4 ? 2 : 0));
+        const cnt = l <= s.l ? bj[l].get(c.x) : undefined;
+        if (c.pad) {
+          o += `<rect class="cc-pad" x="${x0}" y="${y}" width="${ww}" height="${rh}"${cnt ? ` style="${heat(cnt, mx)}"` : ''}/>`;
+          o += `<rect class="no-pe" x="${x0}" y="${y}" width="${ww}" height="${rh}" fill="url(#hC)"/>`;
+          continue;
+        }
+        const isSel = l === s.l && c.x === s.j, isF = l > s.l && fj[l] && fj[l].has(c.x);
+        const cls = 'cc' + (isSel ? ' cc-sel' : '') + (isF ? ' cc-fwd' : '');
+        const sty = cnt ? ` style="${heat(cnt, mx)}"` : '';
+        o += `<rect class="${cls}" data-l="${l}" data-x="${c.x}" x="${x0}" y="${y}" width="${ww}" height="${rh}"${sty}><title>${g[l].name}[${c.x}]${cnt ? ` · ${cnt} path${cnt > 1 ? 's' : ''}` : ''}</title></rect>`;
+        if (cnt && l < s.l && w >= 15) o += `<text class="cnt${cnt / mx > 0.55 ? ' strong' : ''}" x="${X(c.c)}" y="${y + rh / 2 + 4}" text-anchor="middle">${cnt}</text>`;
+      }
+    }
+    // receptive field bracket under the input row
+    const e = extent(bj[0]), yb = rowY(0) + rh + 10;
+    const a = X(e.lo), b = X(e.hi + 1);
+    o += `<path class="dim" d="M${a} ${yb - 4}V${yb + 4}M${a} ${yb}H${b}M${b} ${yb - 4}V${yb + 4}"/>`;
+    o += `<text class="dim-lbl" x="${(a + b) / 2}" y="${yb + 20}" text-anchor="middle">RF ${e.hi - e.lo + 1} (input ${e.lo} … ${e.hi})</text>`;
+    o += `</svg>`;
+    $('cone').innerHTML = o;
+  }
+
+  function renderInput(G, bi, bj) {
+    const N = st.N, R = bi[0], C = bj[0], er = extent(R), ec = extent(C);
+    const m = Math.max(0, Math.min(10, Math.max(-er.lo, -ec.lo, er.hi - (N - 1), ec.hi - (N - 1))));
+    const T = N + 2 * m, cs = 520 / T, Z = v => (v + m) * cs;
+    let o = `<svg viewBox="0 0 520 520" role="img" aria-label="Receptive field on the ${N} by ${N} input">`;
+    o += `<defs><pattern id="hI" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" class="hatch-line"/></pattern>`;
+    o += `<pattern id="gI" x="${Z(0)}" y="${Z(0)}" width="${cs}" height="${cs}" patternUnits="userSpaceOnUse"><path class="img-grid" d="M${cs} 0H0V${cs}"/></pattern></defs>`;
+    if (m) o += `<rect x="0" y="0" width="520" height="520" class="cc-pad" style="stroke:none"/><rect x="0" y="0" width="520" height="520" fill="url(#hI)"/>`;
+    o += `<rect class="img-bg" x="${Z(0)}" y="${Z(0)}" width="${N * cs}" height="${N * cs}"/>`;
+    const mx = er.mx * ec.mx;
+    for (const [r, nr] of R) for (const [c, nc] of C) {
+      if (r < -m || c < -m || r >= N + m || c >= N + m) continue;
+      o += `<rect x="${Z(c)}" y="${Z(r)}" width="${cs}" height="${cs}" style="${heat(nr * nc, mx)}"/>`;
+    }
+    if (N <= 48) o += `<rect x="${Z(0)}" y="${Z(0)}" width="${N * cs}" height="${N * cs}" fill="url(#gI)"/>`;
+    o += `<rect class="img-border" x="${Z(0)}" y="${Z(0)}" width="${N * cs}" height="${N * cs}"/>`;
+    const bx0 = Math.max(0, Z(ec.lo)), by0 = Math.max(0, Z(er.lo)), bx1 = Math.min(520, Z(ec.hi + 1)), by1 = Math.min(520, Z(er.hi + 1));
+    o += `<rect class="rf-box" x="${bx0}" y="${by0}" width="${bx1 - bx0}" height="${by1 - by0}"/>`;
+    const g = G.g[st.sel.l];
+    o += `<circle class="ctr" cx="${Z(center(g, st.sel.j) - 0.5) + cs / 2}" cy="${Z(center(g, st.sel.i) - 0.5) + cs / 2}" r="${Math.max(2, Math.min(5, cs / 4))}"/>`;
+    o += `</svg>`;
+    $('inSvg').innerHTML = o;
+    const rfH = er.hi - er.lo + 1, rfW = ec.hi - ec.lo + 1;
+    $('inTitle').textContent = `${rfH}×${rfW} window on the ${N}×${N} input`;
+    const clipped = m < Math.max(-er.lo, -ec.lo, er.hi - (N - 1), ec.hi - (N - 1));
+    $('inNote').textContent = (st.sel.l === 0 ? 'An input pixel sees only itself.' :
+      `The dot marks the centre of the field. Each square's shade is the number of paths from that input pixel to the selection: ${er.mn * ec.mn} at the field's corners, up to ${mx} near its centre. Pixels with more paths usually have more influence on the output, which is why the effective receptive field is smaller than the theoretical one.`) +
+      (clipped ? ' The field extends further into the padding than shown.' : '');
+  }
+
+  function renderMaps(G, bi, bj, fi, fj) {
+    const g = G.g, s = st.sel;
+    let html = '';
+    for (let l = 1; l < g.length; l++) {
+      const O = g[l].O, cs = 132 / O;
+      let o = `<svg viewBox="0 0 132 132" data-l="${l}" role="img" aria-label="${g[l].name}, ${O} by ${O}"><rect class="img-bg" x="0" y="0" width="132" height="132" style="stroke:var(--line);stroke-width:1"/>`;
+      if (l < s.l) {
+        const mr = extent(bi[l]).mx, mc = extent(bj[l]).mx;
+        for (const [r, nr] of bi[l]) for (const [c, nc] of bj[l]) if (r >= 0 && c >= 0 && r < O && c < O) o += `<rect x="${c * cs}" y="${r * cs}" width="${cs}" height="${cs}" style="${heat(nr * nc, mr * mc)}"/>`;
+      } else if (l === s.l) {
+        o += `<rect x="${s.j * cs}" y="${s.i * cs}" width="${cs}" height="${cs}" style="fill:var(--accent);stroke:var(--fg);stroke-width:${Math.min(2, cs / 3)}"/>`;
+      } else {
+        for (const r of fi[l]) for (const c of fj[l]) o += `<rect x="${c * cs}" y="${r * cs}" width="${cs}" height="${cs}" style="fill:color-mix(in oklab, var(--probe) 45%, var(--surface))"/>`;
+      }
+      if (O <= 24) { o += `<path style="stroke:var(--line);stroke-width:.5;fill:none" d="`; for (let k = 1; k < O; k++) o += `M${k * cs} 0V132M0 ${k * cs}H132`; o += `"/>`; }
+      o += `</svg>`;
+      html += `<div class="map"><span class="t${l === s.l ? ' sel' : ''}">${g[l].name}</span>${o}<span class="s">${O}×${O} · RF ${g[l].RF}</span></div>`;
+    }
+    $('maps').innerHTML = html || '<p class="cap">Add a layer to see its feature map.</p>';
+  }
+
+  function renderTable(G) {
+    const g = G.g;
+    let t = `<thead><tr><th>Layer</th><th>Type</th><th>K</th><th>S</th><th>P</th><th>D</th><th>Output</th><th>Jump J</th><th>RF</th></tr></thead><tbody>`;
+    t += `<tr class="${st.sel.l === 0 ? 'sel' : ''}"><td>input</td><td></td><td></td><td></td><td></td><td></td><td>${st.N}×${st.N}</td><td>1</td><td class="rf">1</td></tr>`;
+    for (let l = 1; l < g.length; l++) {
+      const L = g[l].L, p = g[l - 1];
+      t += `<tr class="${st.sel.l === l ? 'sel' : ''}"><td>${g[l].name}</td><td>${L.type === 'conv' ? 'conv' : L.type === 'max' ? 'max pool' : 'avg pool'}</td><td>${L.K}</td><td>${L.S}</td><td>${L.P}</td><td>${L.D}</td><td>${g[l].O}×${g[l].O}</td><td>${g[l].J}</td><td class="rf" title="${p.RF} + ${L.D}·(${L.K}−1)·${p.J}">${p.RF} + ${L.D * (L.K - 1) * p.J} = ${g[l].RF}</td></tr>`;
+    }
+    $('table').innerHTML = t + '</tbody>';
+    const lines = st.layers.map((L, k) => {
+      if (G.bad >= 0 && k >= G.bad) return null;
+      if (L.type === 'conv') return `    nn.Conv2d(c, c, kernel_size=${L.K}, stride=${L.S}, padding=${L.P}, dilation=${L.D}),`;
+      if (L.type === 'max') return `    nn.MaxPool2d(kernel_size=${L.K}, stride=${L.S}, padding=${L.P}, dilation=${L.D}),`;
+      return `    nn.AvgPool2d(kernel_size=${L.K}, stride=${L.S}, padding=${L.P}),`;
+    }).filter(Boolean);
+    const last = g[g.length - 1];
+    $('code').textContent = `# Same geometry in PyTorch (channels and activations left out)\nnet = nn.Sequential(\n${lines.join('\n')}\n)\n# (1, c, ${st.N}, ${st.N}) → (1, c, ${last.O}, ${last.O})` + (G.bad >= 0 ? `\n# ${G.nm[G.bad]} and later layers are left out: the window does not fit.` : '');
+  }
+
+  function renderSummary(G, bi, bj) {
+    const g = G.g, s = st.sel, gl = g[s.l], er = extent(bi[0]), ec = extent(bj[0]), N = st.N;
+    const inR = Math.min(er.hi, N - 1) - Math.max(er.lo, 0) + 1, inC = Math.min(ec.hi, N - 1) - Math.max(ec.lo, 0) + 1;
+    if (s.l === 0) {
+      $('lead').innerHTML = `Input pixel <b>(${s.i}, ${s.j})</b> is selected. Teal in the cone and the feature maps shows the later pixels that read it.`;
+    } else {
+      $('lead').innerHTML = `Pixel <b class="acc">${gl.name}(${s.i}, ${s.j})</b> sees input rows <b>${er.lo}…${er.hi}</b> and columns <b>${ec.lo}…${ec.hi}</b>, a <b class="acc">${er.hi - er.lo + 1}×${ec.hi - ec.lo + 1}</b> window. ` +
+        (inR * inC < (er.hi - er.lo + 1) * (ec.hi - ec.lo + 1) ? `Only ${inR}×${inC} of it lies inside the image. The rest falls on padding.` : `All of it lies inside the image.`);
+    }
+    const stat = (l, v) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`;
+    $('stats').innerHTML = stat('Receptive field', `${gl.RF}×${gl.RF}`) + stat('Jump (input px per step)', gl.J) +
+      stat('Layer size', `${gl.O}×${gl.O}`) + stat('Paths from field centre', s.l ? er.mx * ec.mx : 1);
+  }
+
+  /* ---------- Main render ---------- */
+  let G;
+  function render() {
+    G = geom();
+    const s = st.sel, g = G.g;
+    s.l = Math.max(0, Math.min(s.l, g.length - 1));
+    s.i = Math.max(0, Math.min(s.i, g[s.l].O - 1)); s.j = Math.max(0, Math.min(s.j, g[s.l].O - 1));
+    const bi = back(g, s.l, s.i), bj = back(g, s.l, s.j), fi = fwd(g, s.l, s.i), fj = fwd(g, s.l, s.j);
+    $('Nv').textContent = `${st.N}×${st.N}`;
+    renderSummary(G, bi, bj); renderCone(G, bj, fj); renderInput(G, bi, bj); renderMaps(G, bi, bj, fi, fj); renderTable(G);
+    updateEditorStatus(G);
+  }
+  // Move selection to another layer, keeping it over the same input position.
+  function moveTo(l, i, j) {
+    const g = G.g, from = g[st.sel.l], to = g[l];
+    const map = x => Math.round((center(from, x) - to.o) / to.J);
+    st.sel = { l, i: i ?? map(st.sel.i), j: j ?? map(st.sel.j) };
+  }
+  function selectCentreOfLast() {
+    const g = geom().g, l = g.length - 1, c = Math.floor((g[l].O - 1) / 2);
+    st.sel = { l, i: c, j: c };
+  }
+  function structural() { st.preset = PRESETS.findIndex(p => JSON.stringify(p.layers()) === JSON.stringify(st.layers)); renderPresets(); renderEditor(); render(); }
+
+  /* ---------- Events ---------- */
+  $('presets').addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    st.layers = PRESETS[+b.dataset.k].layers(); selectCentreOfLast(); structural();
+  });
+  $('N').addEventListener('input', e => { st.N = +e.target.value; render(); });
+  const add = L => { st.layers.push(L); selectCentreOfLast(); structural(); };
+  $('addConv').addEventListener('click', () => add(conv()));
+  $('addMax').addEventListener('click', () => add(maxp()));
+  $('addAvg').addEventListener('click', () => add({ type: 'avg', K: 2, S: 2, P: 0, D: 1 }));
+  $('layers').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const k = +b.closest('.layer').dataset.idx, ls = st.layers;
+    if (b.dataset.act === 'del') ls.splice(k, 1);
+    else { const t = b.dataset.act === 'up' ? k - 1 : k + 1; [ls[k], ls[t]] = [ls[t], ls[k]]; }
+    selectCentreOfLast(); structural();
+  });
+  $('layers').addEventListener('change', e => {
+    if (e.target.dataset.f !== 'type') return;
+    const L = st.layers[+e.target.closest('.layer').dataset.idx];
+    L.type = e.target.value; if (L.type === 'avg') L.D = 1;
+    structural();
+  });
+  $('layers').addEventListener('input', e => {
+    const f = e.target.dataset.f; if (!f || f === 'type') return;
+    const v = parseInt(e.target.value, 10); if (Number.isNaN(v)) return;
+    st.layers[+e.target.closest('.layer').dataset.idx][f] = Math.max(LIMITS[f][0], Math.min(LIMITS[f][1], v));
+    st.preset = PRESETS.findIndex(p => JSON.stringify(p.layers()) === JSON.stringify(st.layers));
+    renderPresets(); render();
+  });
+  $('cone').addEventListener('click', e => {
+    const t = e.target.closest('[data-l]'); if (!t) return;
+    const l = +t.dataset.l; moveTo(l, undefined, +t.dataset.x); render();
+  });
+  $('cone').addEventListener('keydown', e => {
+    const s = st.sel, n = G.g.length;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); s.j += e.key === 'ArrowLeft' ? -1 : 1; render(); }
+    else if (e.key === 'ArrowUp' && s.l < n - 1) { e.preventDefault(); moveTo(s.l + 1); render(); }
+    else if (e.key === 'ArrowDown' && s.l > 0) { e.preventDefault(); moveTo(s.l - 1); render(); }
+  });
+  $('maps').addEventListener('click', e => {
+    const svg = e.target.closest('svg[data-l]'); if (!svg) return;
+    const l = +svg.dataset.l, O = G.g[l].O, r = svg.getBoundingClientRect();
+    const j = Math.min(O - 1, Math.floor((e.clientX - r.left) / r.width * O)), i = Math.min(O - 1, Math.floor((e.clientY - r.top) / r.height * O));
+    st.sel = { l, i, j }; render();
+  });
+
+  selectCentreOfLast();
+  renderPresets(); renderEditor(); $('N').value = st.N; render();
+})();
+</script>

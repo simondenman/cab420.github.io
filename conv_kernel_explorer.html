@@ -1,0 +1,702 @@
+<title>Conv2D Kernel Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: lab bench. Sticky control rail on the left, the stage (input ⊛ kernel = output) on the right, worked arithmetic underneath. */
+:root {
+  --bg: #f3f6f9;
+  --surface: #ffffff;
+  --fg: #14202b;
+  --muted: #586878;
+  --line: #d3dce5;
+  --pad: #e6ecf2;
+  --accent: #7c3aed;      /* kernel window + taps */
+  --accent-soft: rgba(124, 58, 237, .16);
+  --probe: #0e8a8c;       /* reverse mapping (input → outputs) */
+  --neg: #2f63c9;
+  --pos: #e0701b;
+  --mid: #f1f4f7;         /* zero in the diverging scale */
+  --on-strong: #ffffff;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1318; --surface: #151c23; --fg: #e3e9ef; --muted: #93a2b1; --line: #2a3541; --pad: #1b242d;
+    --accent: #b48cff; --accent-soft: rgba(180, 140, 255, .2); --probe: #3cc6c8;
+    --neg: #6f9dff; --pos: #ff9b4f; --mid: #1f2830; --on-strong: #0e1318; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1318; --surface: #151c23; --fg: #e3e9ef; --muted: #93a2b1; --line: #2a3541; --pad: #1b242d;
+  --accent: #b48cff; --accent-soft: rgba(180, 140, 255, .2); --probe: #3cc6c8;
+  --neg: #6f9dff; --pos: #ff9b4f; --mid: #1f2830; --on-strong: #0e1318; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 14px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { font: 700 clamp(24px, 3.2vw, 34px)/1.1 var(--font-display); margin: 0 0 6px; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 70ch; }
+.mono { font-family: var(--font-mono); }
+
+.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.eyebrow { font: 600 11px/1 var(--font-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+h2 { font: 600 16px/1.2 var(--font-display); margin: 0 0 10px; }
+
+/* Controls */
+aside.card { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 900px) { aside.card { position: static; } }
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; }
+.ctl label { font-weight: 600; }
+.ctl .sym { font-family: var(--font-mono); color: var(--muted); font-weight: 400; margin-left: 4px; }
+.ctl output { font: 600 15px var(--font-mono); font-variant-numeric: tabular-nums; }
+.ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.ctl small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+select { width: 100%; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.field label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 13px; }
+.checks { display: flex; flex-direction: column; gap: 6px; }
+.checks label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.checks input { accent-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+button { font: 500 13px var(--font-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-strong); }
+hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+/* Formula */
+.formula { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 700px) { .formula { grid-template-columns: minmax(0, 1fr); } }
+.eq { font: 15px/1.9 var(--font-mono); overflow-x: auto; white-space: nowrap; }
+.eq .res { font-weight: 600; color: var(--accent); font-size: 18px; }
+.eq .hot { background: var(--accent-soft); border-radius: 3px; padding: 0 2px; }
+.eq .bad { color: var(--pos); white-space: normal; font-family: var(--font-body); font-size: 13px; line-height: 1.4; display: block; margin-top: 4px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-content: start; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font: 600 17px var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { font-size: 12.5px; color: var(--muted); grid-column: 1 / -1; margin: 0; }
+.torch { font: 12.5px var(--font-mono); color: var(--muted); overflow-x: auto; white-space: nowrap; grid-column: 1 / -1; padding-top: 8px; border-top: 1px dashed var(--line); }
+
+/* Stage */
+.stage { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.panel { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.panel.in { flex: 1.5 1 320px; }
+.panel.k { flex: 0 1 200px; }
+.panel.out { flex: 1 1 260px; }
+.op { font: 500 28px var(--font-display); color: var(--muted); align-self: center; padding-top: 24px; }
+@media (max-width: 700px) { .op { display: none; } }
+.panel svg { width: 100%; height: auto; display: block; user-select: none; -webkit-user-select: none; }
+.cap { font-size: 12.5px; color: var(--muted); margin: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 5px; }
+.lg-pad { background: repeating-linear-gradient(45deg, var(--pad), var(--pad) 3px, var(--line) 3px, var(--line) 4px); border: 1px solid var(--line); }
+.lg-win { border: 2px dashed var(--accent); }
+.lg-tap { background: var(--accent-soft); border: 2px solid var(--accent); }
+.lg-unused { background: repeating-linear-gradient(-45deg, transparent, transparent 3px, var(--pos) 3px, var(--pos) 4px); border: 1px solid var(--line); }
+.lg-probe { border: 2px solid var(--probe); }
+.player { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.player .pos { font: 12.5px var(--font-mono); color: var(--muted); margin-left: 4px; }
+
+/* SVG classes */
+.cell-line { fill: none; stroke: var(--line); stroke-width: 1; }
+.c-pad { fill: var(--pad); stroke: var(--line); }
+.hatch-line { stroke: var(--line); stroke-width: 1.2; }
+.unused-line { stroke: var(--pos); stroke-width: 1.4; opacity: .75; }
+.real-border { fill: none; stroke: var(--fg); stroke-width: 2; }
+.axis { fill: var(--muted); font: 11px var(--font-mono); }
+.t-dark { fill: #111; font: 14px var(--font-mono); }
+.t-light { fill: #f2f2f2; font: 14px var(--font-mono); }
+.t-pad { fill: var(--muted); font: 13px var(--font-mono); opacity: .7; }
+.t-norm { fill: var(--fg); font: 13px var(--font-mono); }
+.t-strong { fill: var(--on-strong); font: 600 13px var(--font-mono); }
+.win { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 5; }
+.tap { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
+.tapw { fill: var(--accent); font: 600 9.5px var(--font-mono); paint-order: stroke; stroke: var(--surface); stroke-width: 2.5px; }
+.probe { fill: none; stroke: var(--probe); stroke-width: 3.5; }
+.osel { fill: none; stroke: var(--accent); stroke-width: 3.5; }
+.oprobe { fill: none; stroke: var(--probe); stroke-width: 3; stroke-dasharray: 5 3; }
+.gap { fill: var(--surface); stroke: var(--line); stroke-dasharray: 2 2; }
+.hit { cursor: pointer; }
+.overlay, .overlay * , svg text { pointer-events: none; }
+.cov-padcol { fill: var(--pad); }
+.cov-row { fill: var(--accent-soft); }
+.cov-bar { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+.cov-hit { fill: transparent; cursor: pointer; }
+.dim { stroke: var(--muted); fill: none; stroke-width: 1.2; }
+.dim-lbl { fill: var(--muted); font: 11px var(--font-mono); }
+.stride { stroke: var(--accent); fill: none; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.stride-head { fill: var(--accent); }
+.lg-bar { background: var(--accent-soft); border: 1px solid var(--accent); height: 6px !important; vertical-align: 1px !important; }
+.lg-covtap { background: var(--accent); }
+.lg-covused { background: var(--fg); }
+.lg-covunused { border: 1.5px solid var(--pos); }
+.lg-covpad { background: var(--pad); border: 1px solid var(--line); }
+.cov-tap { fill: var(--accent); }
+.cov-used { fill: var(--fg); }
+.cov-unused { fill: none; stroke: var(--pos); stroke-width: 1.5; }
+.cov-lbl { fill: var(--muted); font: 10.5px var(--font-mono); }
+.cov-lbl.sel { fill: var(--accent); font-weight: 600; }
+
+/* Lower section */
+.lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 1100px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+.prodwrap { overflow-x: auto; }
+.prods { display: grid; gap: 4px; width: max-content; }
+.prod { font: 12px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; padding: 5px 6px; border-radius: 5px; background: var(--accent-soft); border: 1px solid var(--accent); min-width: 58px; }
+.prod.from-pad { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.prod .p { font-weight: 600; display: block; }
+.sum { font: 600 16px var(--font-mono); margin-top: 10px; }
+.sum .res { color: var(--accent); }
+.where { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+.where b { color: var(--fg); font-family: var(--font-mono); font-weight: 600; }
+.covwrap { overflow-x: auto; }
+.covwrap svg { display: block; height: auto; }
+.empty { padding: 24px 12px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Conv2D Kernel Explorer</h1>
+    <p>Change the kernel size, stride, padding and dilation and watch how the kernel slides over the input, which input pixels each output pixel reads, and how large the output ends up. Hover an output pixel to see its window. Hover an input pixel to see every output that reads it.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="card" aria-label="Convolution parameters">
+      <div class="ctl">
+        <label for="N">Input size <span class="sym">N</span></label><output id="Nv"></output>
+        <input type="range" id="N" min="3" max="12" step="1" value="7">
+      </div>
+      <div class="ctl">
+        <label for="K">Kernel size <span class="sym">K</span></label><output id="Kv"></output>
+        <input type="range" id="K" min="1" max="7" step="1" value="3">
+        <small>Number of weights along each side.</small>
+      </div>
+      <div class="ctl">
+        <label for="S">Stride <span class="sym">S</span></label><output id="Sv"></output>
+        <input type="range" id="S" min="1" max="4" step="1" value="1">
+        <small>How many pixels the window moves between outputs.</small>
+      </div>
+      <div class="ctl">
+        <label for="P">Padding <span class="sym">P</span></label><output id="Pv"></output>
+        <input type="range" id="P" min="0" max="4" step="1" value="1">
+        <small>Rings of zeros added around the input.</small>
+      </div>
+      <div class="ctl">
+        <label for="D">Dilation <span class="sym">D</span></label><output id="Dv"></output>
+        <input type="range" id="D" min="1" max="4" step="1" value="1">
+        <small>Spacing between kernel taps. D = 1 means adjacent pixels.</small>
+      </div>
+      <hr>
+      <div class="row2">
+        <div class="field">
+          <label for="img">Input image</label>
+          <select id="img">
+            <option value="disc">Disc</option>
+            <option value="stripes">Stripes</option>
+            <option value="gradient">Gradient</option>
+            <option value="random">Random</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="kern">Kernel</label>
+          <select id="kern">
+            <option value="edge-v">Vertical edge</option>
+            <option value="edge-h">Horizontal edge</option>
+            <option value="laplace">Laplacian</option>
+            <option value="box">Box blur</option>
+            <option value="identity">Identity</option>
+            <option value="random">Random</option>
+            <option value="custom" hidden>Custom (edited)</option>
+          </select>
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="showVals" checked> Show pixel values</label>
+        <label><input type="checkbox" id="markUnused" checked> Mark input pixels the kernel never reads</label>
+      </div>
+      <hr>
+      <div>
+        <p class="eyebrow">Try a setup</p>
+        <div class="chips" id="presets">
+          <button type="button" data-p="3,1,1,1">Same size</button>
+          <button type="button" data-p="3,1,0,1">Valid (no padding)</button>
+          <button type="button" data-p="3,2,1,1">Stride-2 downsample</button>
+          <button type="button" data-p="3,1,2,2">Dilated (atrous)</button>
+          <button type="button" data-p="2,3,0,1" data-n="8">Stride larger than kernel</button>
+          <button type="button" data-p="3,2,0,1" data-n="8">Uneven fit</button>
+        </div>
+      </div>
+    </aside>
+
+    <main style="display:flex; flex-direction:column; gap:20px; min-width:0">
+      <section class="card formula" aria-label="Output size">
+        <div style="min-width:0">
+          <p class="eyebrow">Output size</p>
+          <div class="eq" id="eq"></div>
+        </div>
+        <div class="stats" id="stats"></div>
+        <p class="note" id="leftover"></p>
+        <div class="torch" id="torch"></div>
+      </section>
+
+      <section class="card" aria-label="Convolution stage">
+        <div class="stage">
+          <div class="panel in">
+            <h2>Input <span class="mono" style="color:var(--muted);font-weight:400" id="inDim"></span></h2>
+            <div id="inSvg"></div>
+            <div class="legend">
+              <span><i class="lg-pad"></i>zero padding</span>
+              <span><i class="lg-win"></i>kernel window</span>
+              <span><i class="lg-tap"></i>pixels read (taps)</span>
+              <span><i class="lg-unused"></i>never read</span>
+              <span><i class="lg-probe"></i>probed pixel</span>
+            </div>
+          </div>
+          <div class="op" aria-hidden="true">⊛</div>
+          <div class="panel k">
+            <h2>Kernel <span class="mono" style="color:var(--muted);font-weight:400" id="kDim"></span></h2>
+            <div id="kSvg"></div>
+            <div class="chips" role="group" aria-label="Kernel edit step">
+              <button type="button" id="stepUp" aria-pressed="true">Click +1</button>
+              <button type="button" id="stepDn" aria-pressed="false">Click −1</button>
+            </div>
+            <p class="cap">Click a weight to edit it.</p>
+            <div id="dilWrap"></div>
+          </div>
+          <div class="op" aria-hidden="true">=</div>
+          <div class="panel out">
+            <h2>Output <span class="mono" style="color:var(--muted);font-weight:400" id="oDim"></span></h2>
+            <div id="oSvg" tabindex="0" aria-label="Output grid. Use arrow keys to move the selected output pixel."></div>
+            <div class="player">
+              <button type="button" id="prev" aria-label="Previous output pixel">◀</button>
+              <button type="button" id="play">Play</button>
+              <button type="button" id="next" aria-label="Next output pixel">▶</button>
+              <span class="pos" id="pos"></span>
+            </div>
+            <p class="cap">Blue is negative, orange is positive. Colour strength is relative to the largest |value|.</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="lower">
+        <section class="card" aria-label="Computation for the selected output pixel">
+          <p class="eyebrow">Worked sum</p>
+          <h2 id="calcTitle"></h2>
+          <p class="where" id="calcWhere"></p>
+          <div class="prodwrap"><div class="prods" id="prods"></div></div>
+          <div class="sum" id="sum"></div>
+        </section>
+        <section class="card" aria-label="Window positions along one axis">
+          <p class="eyebrow">Window path</p>
+          <h2>Kernel positions along one row of the input</h2>
+          <p class="where" id="covFormula"></p>
+          <p class="where">The column indices depend only on <b>j</b>, and the row indices follow the same rule with <b>i</b>. So this one strip explains both directions: the 2D window is this pattern applied to the columns and again to the rows.</p>
+          <p class="where">Each line below is one horizontal window position, which gives one output column. Consecutive lines start <b>S</b> columns apart. Hover a line to select that output column.</p>
+          <div class="covwrap" id="cov"></div>
+          <div class="legend" style="margin-top:8px">
+            <span><i class="lg-bar"></i>window span</span>
+            <span><i class="lg-covtap"></i>column read by this window</span>
+            <span><i class="lg-covused"></i>read by some window</span>
+            <span><i class="lg-covunused"></i>never read</span>
+            <span><i class="lg-covpad"></i>padding</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const st = {
+    N: 7, K: 3, S: 1, P: 1, D: 1,
+    img: 'disc', kern: 'edge-v', x: null, w: null,
+    sel: { i: 0, j: 0 }, probe: null, pinned: false,
+    showVals: true, markUnused: true, step: 1, timer: null, hot: null,
+  };
+
+  const fmt = x => {
+    if (Math.abs(x - Math.round(x)) < 1e-9) return String(Math.round(x) || 0).replace('-', '−');
+    return x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('-', '−');
+  };
+  const rng = seed => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
+  function makeImage(type, N) {
+    const r = rng(N * 7919 + 13), c0 = (N - 1) / 2, R = N * 0.33;
+    return Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => {
+      switch (type) {
+        case 'disc': { const d = Math.hypot(y - c0, x - c0); return Math.max(0, Math.min(9, Math.round(9 * (R + 0.7 - d) / 1.4))); }
+        case 'stripes': return Math.floor(x / 2) % 2 ? 9 : 1;
+        case 'gradient': return N === 1 ? 0 : Math.round(9 * (x + y) / (2 * (N - 1)));
+        default: return Math.floor(r() * 10);
+      }
+    }));
+  }
+
+  function makeKernel(type, K) {
+    const m = (K - 1) / 2, c = Math.floor(m), r = rng(K * 104729 + 7);
+    return Array.from({ length: K }, (_, a) => Array.from({ length: K }, (_, b) => {
+      switch (type) {
+        case 'identity': return a === c && b === c ? 1 : 0;
+        case 'box': return 1 / (K * K);
+        case 'edge-v': return b < m ? -1 : b > m ? 1 : 0;
+        case 'edge-h': return a < m ? -1 : a > m ? 1 : 0;
+        case 'laplace': return K === 1 ? 1 : (a === c && b === c ? K * K - 1 : -1);
+        default: return Math.floor(r() * 5) - 2;
+      }
+    }));
+  }
+
+  function resizeKernel(w, K) {
+    return Array.from({ length: K }, (_, a) => Array.from({ length: K }, (_, b) => (w[a] && w[a][b] !== undefined) ? w[a][b] : 0));
+  }
+
+  function derive() {
+    const { N, K, S, P, D } = st;
+    const M = N + 2 * P, span = D * (K - 1) + 1;
+    const O = M >= span ? Math.floor((M - span) / S) + 1 : 0;
+    const pad = (r, c) => (r < P || c < P || r >= P + N || c >= P + N) ? 0 : st.x[r - P][c - P];
+    const out = []; let maxAbs = 0;
+    for (let i = 0; i < O; i++) {
+      const row = [];
+      for (let j = 0; j < O; j++) {
+        let s = 0;
+        for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) s += pad(i * S + a * D, j * S + b * D) * st.w[a][b];
+        if (Math.abs(s) < 1e-9) s = 0;
+        row.push(s); maxAbs = Math.max(maxAbs, Math.abs(s));
+      }
+      out.push(row);
+    }
+    const used = new Set();
+    for (let j = 0; j < O; j++) for (let b = 0; b < K; b++) used.add(j * S + b * D);
+    let usedReal = 0;
+    for (let c = P; c < P + N; c++) if (used.has(c)) usedReal++;
+    const rem = M >= span ? (M - span) % S : 0;
+    let wMax = 0; st.w.forEach(r => r.forEach(v => { wMax = Math.max(wMax, Math.abs(v)); }));
+    return { M, span, O, pad, out, maxAbs, used, usedReal, unused: N * N - usedReal * usedReal, rem, wMax };
+  }
+
+  // Which output indices (along one axis) read padded index p?
+  function hits(p, d) {
+    const res = [];
+    for (let i = 0; i < d.O; i++) {
+      const off = p - i * st.S;
+      if (off >= 0 && off % st.D === 0 && off / st.D < st.K) res.push(i);
+    }
+    return res;
+  }
+
+  const divFill = (v, max) => {
+    const t = max ? v / max : 0, pct = Math.round(Math.abs(t) * 88);
+    return { style: `fill:color-mix(in oklab, var(${t < 0 ? '--neg' : '--pos'}) ${pct}%, var(--mid));stroke:var(--line)`, strong: Math.abs(t) > 0.55 };
+  };
+  const gray = v => { const g = Math.round(18 + v / 9 * 222); return `fill:rgb(${g},${g},${g});stroke:var(--line)`; };
+
+  /* ---------- Input ---------- */
+  function renderInput(d) {
+    const u = 40, L = 26, M = d.M, W = L + M * u + 4, { P, N, S, D, K } = st;
+    let s = `<svg viewBox="0 0 ${W} ${W}" style="max-width:${Math.round(W * 1.05)}px" role="img" aria-label="Padded input, ${M} by ${M}">`;
+    s += `<defs><pattern id="hIn" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="hatch-line"/></pattern>`;
+    s += `<pattern id="uIn" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="8" class="unused-line"/></pattern></defs>`;
+    for (let k = 0; k < M; k++) {
+      const real = k >= P && k < P + N;
+      if (real) {
+        s += `<text class="axis" x="${L + k * u + u / 2}" y="${L - 9}" text-anchor="middle">${k - P}</text>`;
+        s += `<text class="axis" x="${L - 7}" y="${L + k * u + u / 2 + 4}" text-anchor="end">${k - P}</text>`;
+      }
+    }
+    for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) {
+      const x = L + c * u, y = L + r * u, real = r >= P && c >= P && r < P + N && c < P + N;
+      if (real) {
+        const v = st.x[r - P][c - P];
+        s += `<rect class="hit" data-r="${r}" data-c="${c}" x="${x}" y="${y}" width="${u}" height="${u}" style="${gray(v)}"/>`;
+        if (st.markUnused && (!d.used.has(r) || !d.used.has(c))) s += `<rect class="overlay" x="${x}" y="${y}" width="${u}" height="${u}" fill="url(#uIn)"/>`;
+        if (st.showVals) s += `<text class="${v >= 5 ? 't-dark' : 't-light'}" x="${x + u / 2}" y="${y + u / 2 + 5}" text-anchor="middle">${v}</text>`;
+      } else {
+        s += `<rect class="hit c-pad" data-r="${r}" data-c="${c}" x="${x}" y="${y}" width="${u}" height="${u}"/>`;
+        s += `<rect class="overlay" x="${x}" y="${y}" width="${u}" height="${u}" fill="url(#hIn)"/>`;
+        if (st.showVals) s += `<text class="t-pad" x="${x + u / 2}" y="${y + u / 2 + 5}" text-anchor="middle">0</text>`;
+      }
+    }
+    if (P > 0) s += `<rect class="real-border overlay" x="${L + P * u}" y="${L + P * u}" width="${N * u}" height="${N * u}"/>`;
+    s += `<g class="overlay">`;
+    if (d.O > 0) {
+      const { i, j } = st.sel;
+      for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+        const x = L + (j * S + b * D) * u, y = L + (i * S + a * D) * u;
+        s += `<rect class="tap" x="${x + 1.5}" y="${y + 1.5}" width="${u - 3}" height="${u - 3}"/>`;
+        if (st.showVals) s += `<text class="tapw" x="${x + 4}" y="${y + 11}">${fmt(st.w[a][b])}</text>`;
+      }
+      s += `<rect class="win" x="${L + j * S * u}" y="${L + i * S * u}" width="${d.span * u}" height="${d.span * u}"/>`;
+    }
+    if (st.probe) s += `<rect class="probe" x="${L + st.probe.c * u + 2}" y="${L + st.probe.r * u + 2}" width="${u - 4}" height="${u - 4}"/>`;
+    s += `</g></svg>`;
+    $('inSvg').innerHTML = s;
+    $('inDim').textContent = P ? `${N}×${N} → padded ${M}×${M}` : `${N}×${N}`;
+  }
+
+  /* ---------- Kernel ---------- */
+  function renderKernel(d) {
+    const u = 44, K = st.K, W = K * u + 2;
+    let s = `<svg viewBox="-1 -1 ${W} ${W}" style="max-width:${Math.max(W, 120)}px" role="img" aria-label="Kernel weights, ${K} by ${K}">`;
+    for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+      const v = st.w[a][b], f = divFill(v, d.wMax);
+      s += `<rect class="hit" data-a="${a}" data-b="${b}" x="${b * u}" y="${a * u}" width="${u}" height="${u}" style="${f.style}"><title>w[${a},${b}] = ${fmt(v)}</title></rect>`;
+      s += `<text class="${f.strong ? 't-strong' : 't-norm'}" x="${b * u + u / 2}" y="${a * u + u / 2 + 5}" text-anchor="middle">${fmt(v)}</text>`;
+    }
+    s += `</svg>`;
+    $('kSvg').innerHTML = s;
+    $('kDim').textContent = `${K}×${K}`;
+
+    const D = st.D, span = d.span;
+    if (D === 1) { $('dilWrap').innerHTML = `<p class="cap">Dilation 1: the taps sit next to each other, so the kernel covers ${span}×${span} pixels.</p>`; return; }
+    const v = Math.max(8, Math.min(20, Math.floor(180 / span))), Wd = span * v + 2;
+    let t = `<p class="eyebrow" style="margin:6px 0">As applied, dilation ${D}</p><svg viewBox="-1 -1 ${Wd} ${Wd}" style="max-width:${Wd}px" role="img" aria-label="Dilated kernel footprint">`;
+    for (let r = 0; r < span; r++) for (let c = 0; c < span; c++) {
+      if (r % D === 0 && c % D === 0) {
+        const f = divFill(st.w[r / D][c / D], d.wMax);
+        t += `<rect x="${c * v}" y="${r * v}" width="${v}" height="${v}" style="${f.style}"/>`;
+      } else t += `<rect class="gap" x="${c * v}" y="${r * v}" width="${v}" height="${v}"/>`;
+    }
+    t += `</svg><p class="cap">The ${st.K}×${st.K} weights spread over a ${span}×${span} footprint. The dashed gaps are skipped pixels, so the receptive field grows with no extra weights.</p>`;
+    $('dilWrap').innerHTML = t;
+  }
+
+  /* ---------- Output ---------- */
+  function renderOutput(d) {
+    const O = d.O;
+    if (!O) {
+      $('oSvg').innerHTML = `<div class="empty">No output. The kernel's span (${d.span}) is wider than the padded input (${d.M}). Add padding, enlarge the input, or reduce the kernel size or dilation.</div>`;
+      $('oDim').textContent = '0×0'; $('pos').textContent = ''; return;
+    }
+    const u = 40, L = 26, W = L + O * u + 4;
+    let s = `<svg viewBox="0 0 ${W} ${W}" style="max-width:${Math.round(W * 1.05)}px" role="img" aria-label="Output, ${O} by ${O}">`;
+    for (let k = 0; k < O; k++) {
+      s += `<text class="axis" x="${L + k * u + u / 2}" y="${L - 9}" text-anchor="middle">${k}</text>`;
+      s += `<text class="axis" x="${L - 7}" y="${L + k * u + u / 2 + 4}" text-anchor="end">${k}</text>`;
+    }
+    for (let i = 0; i < O; i++) for (let j = 0; j < O; j++) {
+      const v = d.out[i][j], f = divFill(v, d.maxAbs), x = L + j * u, y = L + i * u;
+      s += `<rect class="hit" data-i="${i}" data-j="${j}" x="${x}" y="${y}" width="${u}" height="${u}" style="${f.style}"/>`;
+      if (st.showVals) s += `<text class="${f.strong ? 't-strong' : 't-norm'}" x="${x + u / 2}" y="${y + u / 2 + 5}" text-anchor="middle" style="font-size:${fmt(v).length > 4 ? 10.5 : 13}px">${fmt(v)}</text>`;
+    }
+    s += `<g class="overlay">`;
+    if (st.probe) {
+      const ri = hits(st.probe.r, d), cj = hits(st.probe.c, d);
+      ri.forEach(i => cj.forEach(j => { s += `<rect class="oprobe" x="${L + j * u + 3}" y="${L + i * u + 3}" width="${u - 6}" height="${u - 6}"/>`; }));
+    }
+    s += `<rect class="osel" x="${L + st.sel.j * u + 1.5}" y="${L + st.sel.i * u + 1.5}" width="${u - 3}" height="${u - 3}"/>`;
+    s += `</g></svg>`;
+    $('oSvg').innerHTML = s;
+    $('oDim').textContent = `${O}×${O}`;
+    $('pos').textContent = `out[${st.sel.i}, ${st.sel.j}]`;
+  }
+
+  /* ---------- Formula + stats ---------- */
+  function renderFormula(d) {
+    const { N, K, S, P, D } = st, h = k => st.hot === k ? ' class="hot"' : '';
+    const num = N + 2 * P - D * (K - 1) - 1;
+    let e = `<div>O = ⌊(N + 2P − D·(K−1) − 1) / S⌋ + 1</div>`;
+    e += `<div>&nbsp; = ⌊(<span${h('N')}>${N}</span> + 2·<span${h('P')}>${P}</span> − <span${h('D')}>${D}</span>·(<span${h('K')}>${K}</span>−1) − 1) / <span${h('S')}>${S}</span>⌋ + 1</div>`;
+    if (num >= 0) e += `<div>&nbsp; = ⌊${num} / ${S}⌋ + 1 = <span class="res">${d.O}</span></div>`;
+    else e += `<div>&nbsp; = ⌊${num.toString().replace('-', '−')} / ${S}⌋ + 1 → <span class="res">0</span><span class="bad">The numerator is negative: the kernel does not fit inside the padded input even once.</span></div>`;
+    $('eq').innerHTML = e;
+
+    const stat = (l, v) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`;
+    $('stats').innerHTML =
+      stat('Padded input', `${d.M}×${d.M}`) +
+      stat('Kernel span D·(K−1)+1', `${d.span}×${d.span}`) +
+      stat('Output', `${d.O}×${d.O}`) +
+      stat('Input pixels never read', `${d.O ? d.unused : N * N} of ${N * N}`);
+
+    let note = '';
+    if (d.O && d.rem) note = `(M − span) = ${d.M - d.span} is not a multiple of S = ${S}, so ${d.rem} padded row${d.rem > 1 ? 's' : ''}/column${d.rem > 1 ? 's' : ''} on the bottom and right edge cannot start another full window. The floor in the formula drops them.`;
+    else if (d.O) note = `The window fits exactly: (M − span) = ${d.M - d.span} is a multiple of S = ${S}, so the last window ends on the last padded pixel.`;
+    if (d.O && d.unused && (S > d.span || (D > 1 && S % D === 0) || d.rem)) {
+      if (S > d.span) note += ` The stride (${S}) is larger than the span (${d.span}), so whole columns between windows are skipped.`;
+      else if (D > 1 && S % D === 0) note += ` Stride ${S} is a multiple of dilation ${D}, so every tap lands on the same lattice and the pixels in between are never read.`;
+    }
+    $('leftover').textContent = note;
+    $('torch').innerHTML = `nn.Conv2d(1, 1, kernel_size=${K}, stride=${S}, padding=${P}, dilation=${D})&nbsp;&nbsp;# (1, 1, ${N}, ${N}) → (1, 1, ${d.O}, ${d.O})`;
+  }
+
+  /* ---------- Worked sum ---------- */
+  function renderCalc(d) {
+    if (!d.O) {
+      $('calcTitle').textContent = 'No output pixel to compute';
+      $('calcWhere').textContent = ''; $('prods').innerHTML = ''; $('sum').textContent = ''; return;
+    }
+    const { i, j } = st.sel, { K, S, D, P, N } = st;
+    $('calcTitle').innerHTML = `out[${i}, ${j}] = Σ input × weight`;
+    const rows = [], cols = [];
+    for (let a = 0; a < K; a++) rows.push(i * S + a * D - P);
+    for (let b = 0; b < K; b++) cols.push(j * S + b * D - P);
+    const show = arr => arr.map(v => (v < 0 || v >= N) ? `<span style="color:var(--muted)">${fmt(v)}</span>` : v).join(', ');
+    $('calcWhere').innerHTML = `Window starts at input (<b>${fmt(i * S - P)}, ${fmt(j * S - P)}</b>), that is (i·S − P, j·S − P). It reads rows <b>${show(rows)}</b> and columns <b>${show(cols)}</b>. Greyed indices fall in the padding and read 0.`;
+    let g = '';
+    for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+      const pr = i * S + a * D, pc = j * S + b * D, v = d.pad(pr, pc), w = st.w[a][b];
+      const isPad = pr < P || pc < P || pr >= P + N || pc >= P + N;
+      g += `<div class="prod${isPad ? ' from-pad' : ''}" title="input[${pr - P}, ${pc - P}] × w[${a}, ${b}]">${fmt(v)} × ${fmt(w)}<span class="p">${fmt(v * w)}</span></div>`;
+    }
+    $('prods').style.gridTemplateColumns = `repeat(${K}, auto)`;
+    $('prods').innerHTML = g;
+    $('sum').innerHTML = `Sum of ${K * K} products = <span class="res">${fmt(d.out[i][j])}</span>`;
+  }
+
+  /* ---------- Coverage strip ---------- */
+  function renderCoverage(d) {
+    const { P, N, S, D, K } = st;
+    $('covFormula').innerHTML = `Output column <b>j</b> reads input columns <b>j·S + b·D − P</b> for b = 0…K−1, which here is <b>j·${S} + b·${D} − ${P}</b> for b = 0…${K - 1}.`;
+    if (!d.O) { $('cov').innerHTML = `<div class="empty">The window never fits, so there are no positions to show.</div>`; return; }
+    const u = 22, rh = 26, L = 64, R = 104, M = d.M, O = d.O;
+    const T = 20, B = 26, top = T + B;
+    const yRead = top + O * rh + 8, H = yRead + rh + (d.rem ? 34 : 6);
+    const W = L + M * u + R, X = c => L + c * u;
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" role="img" aria-label="Kernel window positions along one row of the input">`;
+    // padding columns and column indices
+    for (let c = 0; c < M; c++) {
+      const real = c >= P && c < P + N;
+      if (!real) s += `<rect class="cov-padcol" x="${X(c)}" y="${T - 4}" width="${u}" height="${H - T + 4}"/>`;
+      else if (M <= 18 || (c - P) % 2 === 0) s += `<text class="cov-lbl" x="${X(c) + u / 2}" y="${T - 8}" text-anchor="middle">${c - P}</text>`;
+    }
+    s += `<text class="cov-lbl" x="${L - 8}" y="${T - 8}" text-anchor="end">column</text>`;
+    s += `<text class="cov-lbl" x="${X(M) + 12}" y="${top - 6}">starts at</text>`;
+    // span dimension over the first window
+    const ys = T + 18, x1 = X(0) + 1, x2 = X(d.span) - 1;
+    s += `<path class="dim" d="M${x1} ${ys - 5}V${ys + 5}M${x1} ${ys}H${x2}M${x2} ${ys - 5}V${ys + 5}"/>`;
+    s += `<text class="dim-lbl" x="${x1 + 2}" y="${ys - 5}">span ${d.span}</text>`;
+    // one line per window position
+    for (let j = 0; j < O; j++) {
+      const y = top + j * rh, sel = j === st.sel.j, start = j * S;
+      if (sel) s += `<rect class="cov-row" x="0" y="${y}" width="${W}" height="${rh}" rx="4"/>`;
+      s += `<text class="cov-lbl${sel ? ' sel' : ''}" x="${L - 8}" y="${y + rh / 2 + 4}" text-anchor="end">j = ${j}</text>`;
+      s += `<rect class="cov-bar" x="${X(start) + 1}" y="${y + rh / 2 - 4}" width="${d.span * u - 2}" height="8" rx="4"/>`;
+      for (let b = 0; b < K; b++) s += `<rect class="cov-tap" x="${X(start + b * D) + 4}" y="${y + 5}" width="${u - 8}" height="${rh - 10}" rx="2"/>`;
+      if (j === 1 && S > 0) {
+        const ya = y + rh / 2, xa = X(0) + 3, xb = X(S) - 2;
+        s += `<path class="stride" d="M${xa} ${ya}H${xb - 5}"/><path class="stride-head" d="M${xb} ${ya}l-6 -4v8z"/>`;
+      }
+      s += `<text class="cov-lbl${sel ? ' sel' : ''}" x="${X(M) + 12}" y="${y + rh / 2 + 4}">${fmt(start - P)}${j ? `  (+${S})` : ''}</text>`;
+      s += `<rect class="cov-hit" data-j="${j}" x="0" y="${y}" width="${W}" height="${rh}"/>`;
+    }
+    // which columns are read at all
+    s += `<text class="cov-lbl" x="${L - 8}" y="${yRead + rh / 2 + 4}" text-anchor="end">read?</text>`;
+    for (let c = P; c < P + N; c++) {
+      s += `<rect class="${d.used.has(c) ? 'cov-used' : 'cov-unused'}" x="${X(c) + 6}" y="${yRead + 7}" width="${u - 12}" height="${rh - 14}" rx="1.5"/>`;
+    }
+    // columns left over at the end
+    if (d.rem) {
+      const yr = yRead + rh + 6, r1 = X(M - d.rem) + 1, r2 = X(M) - 1;
+      s += `<path class="dim" d="M${r1} ${yr - 4}V${yr}H${r2}V${yr - 4}"/>`;
+      s += `<text class="dim-lbl" x="${r2}" y="${yr + 16}" text-anchor="end">${d.rem} left over: too few for another window</text>`;
+    }
+    s += `</svg>`;
+    $('cov').innerHTML = s;
+  }
+
+  function render() {
+    const d = derive();
+    if (d.O) { st.sel.i = Math.min(st.sel.i, d.O - 1); st.sel.j = Math.min(st.sel.j, d.O - 1); }
+    else st.sel = { i: 0, j: 0 };
+    if (st.probe && (st.probe.r >= d.M || st.probe.c >= d.M)) { st.probe = null; st.pinned = false; }
+    renderFormula(d); renderInput(d); renderKernel(d); renderOutput(d); renderCalc(d); renderCoverage(d);
+    st._d = d;
+  }
+
+  /* ---------- Wiring ---------- */
+  function syncControls() {
+    ['N', 'K', 'S', 'P', 'D'].forEach(k => { $(k).value = st[k]; $(k + 'v').textContent = st[k]; });
+    $('kern').value = st.kern;
+  }
+  function setParam(k, v) {
+    const old = st[k]; st[k] = v; st.hot = k;
+    if (k === 'N') st.x = makeImage(st.img, v);
+    if (k === 'K' && v !== old) st.w = st.kern === 'custom' ? resizeKernel(st.w, v) : makeKernel(st.kern, v);
+  }
+  ['N', 'K', 'S', 'P', 'D'].forEach(k => $(k).addEventListener('input', e => { setParam(k, +e.target.value); syncControls(); render(); }));
+  $('img').addEventListener('change', e => { st.img = e.target.value; st.x = makeImage(st.img, st.N); render(); });
+  $('kern').addEventListener('change', e => { st.kern = e.target.value; st.w = makeKernel(st.kern, st.K); render(); });
+  $('showVals').addEventListener('change', e => { st.showVals = e.target.checked; render(); });
+  $('markUnused').addEventListener('change', e => { st.markUnused = e.target.checked; render(); });
+  $('presets').addEventListener('click', e => {
+    const b = e.target.closest('button[data-p]'); if (!b) return;
+    const [K, S, P, D] = b.dataset.p.split(',').map(Number);
+    if (b.dataset.n) setParam('N', +b.dataset.n);
+    setParam('K', K); st.S = S; st.P = P; st.D = D; st.hot = null;
+    st.sel = { i: 0, j: 0 }; st.probe = null; st.pinned = false;
+    syncControls(); render();
+  });
+  const setStep = v => { st.step = v; $('stepUp').setAttribute('aria-pressed', v > 0); $('stepDn').setAttribute('aria-pressed', v < 0); };
+  $('stepUp').addEventListener('click', () => setStep(1));
+  $('stepDn').addEventListener('click', () => setStep(-1));
+
+  $('kSvg').addEventListener('click', e => {
+    const t = e.target.closest('[data-a]'); if (!t) return;
+    st.w[+t.dataset.a][+t.dataset.b] += st.step;
+    st.kern = 'custom'; syncControls(); render();
+  });
+
+  const setSel = (i, j) => { if (st.sel.i === i && st.sel.j === j) return; st.sel = { i, j }; render(); };
+  $('oSvg').addEventListener('mouseover', e => { const t = e.target.closest('[data-i]'); if (t && !st.timer) setSel(+t.dataset.i, +t.dataset.j); });
+  $('oSvg').addEventListener('click', e => { const t = e.target.closest('[data-i]'); if (t) { stop(); setSel(+t.dataset.i, +t.dataset.j); } });
+  $('oSvg').addEventListener('keydown', e => {
+    const O = st._d.O; if (!O) return;
+    const mv = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (!mv) return; e.preventDefault(); stop();
+    setSel(Math.max(0, Math.min(O - 1, st.sel.i + mv[0])), Math.max(0, Math.min(O - 1, st.sel.j + mv[1])));
+  });
+
+  $('cov').addEventListener('mouseover', e => { const t = e.target.closest('[data-j]'); if (t && !st.timer) setSel(st.sel.i, +t.dataset.j); });
+  $('cov').addEventListener('click', e => { const t = e.target.closest('[data-j]'); if (t) { stop(); setSel(st.sel.i, +t.dataset.j); } });
+
+  const setProbe = p => {
+    const same = (p && st.probe && p.r === st.probe.r && p.c === st.probe.c) || (!p && !st.probe);
+    if (same) return; st.probe = p; render();
+  };
+  $('inSvg').addEventListener('mouseover', e => { if (st.pinned) return; const t = e.target.closest('[data-r]'); if (t) setProbe({ r: +t.dataset.r, c: +t.dataset.c }); });
+  $('inSvg').addEventListener('mouseleave', () => { if (!st.pinned) setProbe(null); });
+  $('inSvg').addEventListener('click', e => {
+    const t = e.target.closest('[data-r]'); if (!t) return;
+    const p = { r: +t.dataset.r, c: +t.dataset.c };
+    if (st.pinned && st.probe && st.probe.r === p.r && st.probe.c === p.c) { st.pinned = false; st.probe = null; render(); }
+    else { st.pinned = true; st.probe = p; render(); }
+  });
+
+  function advance(dir) {
+    const O = st._d.O; if (!O) return;
+    let k = st.sel.i * O + st.sel.j + dir;
+    k = (k + O * O) % (O * O);
+    st.sel = { i: Math.floor(k / O), j: k % O }; render();
+  }
+  function stop() { if (st.timer) { clearInterval(st.timer); st.timer = null; $('play').textContent = 'Play'; } }
+  $('play').addEventListener('click', () => {
+    if (st.timer) return stop();
+    $('play').textContent = 'Pause';
+    st.timer = setInterval(() => advance(1), 650);
+  });
+  $('prev').addEventListener('click', () => { stop(); advance(-1); });
+  $('next').addEventListener('click', () => { stop(); advance(1); });
+
+  st.x = makeImage(st.img, st.N);
+  st.w = makeKernel(st.kern, st.K);
+  syncControls();
+  render();
+})();
+</script>
